@@ -42,7 +42,7 @@ pub(crate) fn luhn_check(s: &str) -> bool {
             }
         })
         .sum();
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 /// `digits[i] * (base - i)` summed.

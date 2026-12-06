@@ -21,5 +21,5 @@ pub fn is_base32(s: &str, options: &Base32Options) -> bool {
     if options.crockford {
         return re!(r"^[A-HJKMNP-TV-Z0-9]+$").test(s);
     }
-    len16(s) % 8 == 0 && re!(r"^[A-Z2-7]+=*$").test(s)
+    len16(s).is_multiple_of(8) && re!(r"^[A-Z2-7]+=*$").test(s)
 }

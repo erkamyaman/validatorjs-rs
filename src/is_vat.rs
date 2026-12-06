@@ -18,7 +18,7 @@ fn au(s: &str) -> bool {
         return false;
     }
     let total: u32 = weights[0] * (d[0] - 1) + (1..11).map(|i| weights[i] * d[i]).sum::<u32>();
-    total != 0 && total % 89 == 0
+    total != 0 && total.is_multiple_of(89)
 }
 
 fn ch(s: &str) -> bool {

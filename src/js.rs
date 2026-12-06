@@ -326,10 +326,10 @@ fn names(pattern: &str, c: u16) -> bool {
             }
             ch => (Some(u32::from(ch)), 1),
         };
-        if let Some(a) = atom {
-            if a == c || range_from.is_some_and(|lo| lo <= c && c <= a) {
-                return true;
-            }
+        if let Some(a) = atom
+            && (a == c || range_from.is_some_and(|lo| lo <= c && c <= a))
+        {
+            return true;
         }
         range_from = None;
         prev = if in_class { atom } else { None };

@@ -46,7 +46,7 @@ pub fn is_isbn(s: &str, options: &IsbnOptions) -> bool {
                 } else {
                     digit(9)
                 };
-            checksum % 11 == 0
+            checksum.is_multiple_of(11)
         }
         IsbnVersion::Isbn13 => {
             if !re!(r"^(?:[0-9]{13})$").test(&sanitized) {

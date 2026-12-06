@@ -185,7 +185,7 @@ fn he_il(s: &str) -> bool {
             if n > 9 { n - 9 } else { n }
         })
         .sum();
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 fn ar_ly(s: &str) -> bool {
@@ -306,7 +306,7 @@ fn zh_tw(s: &str) -> bool {
     let code = alphabet_codes[usize::from(b[0] - b'A')];
     let sum =
         (code % 10) * 9 + code / 10 + (1..9).map(|i| digit(b[i]) * (9 - i as u32)).sum::<u32>();
-    (10 - sum % 10 + 10 - digit(b[9])) % 10 == 0
+    (10 - sum % 10 + 10 - digit(b[9])).is_multiple_of(10)
 }
 
 fn pk(s: &str) -> bool {

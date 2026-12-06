@@ -19,5 +19,5 @@ pub fn is_aba_routing(s: &str) -> bool {
         .enumerate()
         .map(|(i, b)| u32::from(b - b'0') * [3, 7, 1][i % 3])
         .sum();
-    checksum % 10 == 0
+    checksum.is_multiple_of(10)
 }

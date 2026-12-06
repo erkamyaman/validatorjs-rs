@@ -42,5 +42,5 @@ pub fn is_issn(s: &str, options: &IssnOptions) -> bool {
             }
         })
         .sum();
-    checksum % 11 == 0
+    checksum.is_multiple_of(11)
 }

@@ -225,10 +225,10 @@ pub fn normalize_email(email: &str, options: &NormalizeEmailOptions) -> Option<S
             user = user.to_lowercase();
         }
     } else if YAHOO_DOMAINS.contains(&domain.as_str()) {
-        if options.yahoo_remove_subaddress {
-            if let Some((head, _)) = user.rsplit_once('-') {
-                user = head.to_string();
-            }
+        if options.yahoo_remove_subaddress
+            && let Some((head, _)) = user.rsplit_once('-')
+        {
+            user = head.to_string();
         }
         if user.is_empty() {
             return None;

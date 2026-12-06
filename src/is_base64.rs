@@ -34,7 +34,7 @@ pub fn is_base64(s: &str, options: &Base64Options) -> bool {
     if s.is_empty() {
         return true;
     }
-    if options.padding && len16(s) % 4 != 0 {
+    if options.padding && !len16(s).is_multiple_of(4) {
         return false;
     }
     let regex = match (options.url_safe, options.padding) {
