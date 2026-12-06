@@ -1,0 +1,20 @@
+[package]
+name = "validatorjs-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+description = "validator.js for Rust: every validator and sanitizer, checked against 128,200 calls recorded from validator.js 13.15.35"
+repository = "https://github.com/erkamyaman/validatorjs-rs"
+keywords = ["validator", "validation", "email", "url", "phone"]
+categories = ["text-processing", "parsing"]
+readme = "README.md"
+include = ["src/**/*.rs", "Cargo.toml", "README.md", "LICENSE"]
+
+[dependencies]
+regress = { version = "0.12", features = ["utf16"] }
+
+
+[workspace]
+members = [".", "verify"]
+exclude = ["bridge"]

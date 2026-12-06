@@ -1,0 +1,13 @@
+[package]
+name = "validatorjs-verify"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Checks validatorjs-rs against the cases recorded from validator.js"
+
+[dependencies]
+validatorjs-rs = { path = ".." }
+serde_json = "1"
+
+[dev-dependencies]
+flate2 = "1"

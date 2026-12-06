@@ -1,0 +1,48 @@
+diff --git a/test/sanitizers.test.js b/test/sanitizers.test.js
+index e36ba48..45d5b4f 100644
+--- a/test/sanitizers.test.js
++++ b/test/sanitizers.test.js
+@@ -1,5 +1,5 @@
+ import { format } from 'util';
+-import validator from '../src/index';
++import validator from './rust-glue';
+ 
+ function test(options) {
+   let args = options.args || [];
+diff --git a/test/testFunctions.js b/test/testFunctions.js
+index 5fc133b..0d92280 100644
+--- a/test/testFunctions.js
++++ b/test/testFunctions.js
+@@ -1,6 +1,6 @@
+ import assert from 'assert';
+ import { format } from 'util';
+-import validator from '../src/index';
++import validator from './rust-glue';
+ 
+ function stringifyArgs(argsArr) {
+   return argsArr.map(arg => JSON.stringify(arg)).join(', ');
+diff --git a/test/validators.test.js b/test/validators.test.js
+index c0118ab..75d9c38 100644
+--- a/test/validators.test.js
++++ b/test/validators.test.js
+@@ -2,7 +2,7 @@ import assert from 'assert';
+ import fs from 'fs';
+ import timezone_mock from 'timezone-mock';
+ import vm from 'vm';
+-import validator from '../index';
++import validator from './rust-glue';
+ import test from './testFunctions';
+ 
+ let validator_js = fs.readFileSync(require.resolve('../validator.js')).toString();
+diff --git a/test/validators/isBase64.test.js b/test/validators/isBase64.test.js
+index c007434..d055155 100644
+--- a/test/validators/isBase64.test.js
++++ b/test/validators/isBase64.test.js
+@@ -1,6 +1,6 @@
+ import { format } from 'util';
+ import test from '../testFunctions';
+-import validator from '../../src';
++import validator from '../rust-glue';
+ 
+ describe('isBase64', () => {
+   it('should validate base64 strings with default options', () => {
