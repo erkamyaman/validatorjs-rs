@@ -7,6 +7,7 @@ pub(crate) struct Re {
     re: regress::Regex,
     unicode: bool,
     hidden: Vec<u16>,
+    fast: Option<crate::fast_re::Fast>,
 }
 
 /// `re!("pattern")` or `re!("pattern", "flags")`: a `&'static Re` for a JS regex literal.
@@ -38,31 +39,84 @@ impl Re {
         let re = regress::Regex::with_flags(&ucs2_pattern(pattern, unicode), flags.as_str())
             .unwrap_or_else(|e| panic!("bad regex /{pattern}/{flags}: {e}"));
         let hidden = hidden_folds(pattern, &flags, unicode);
+        let fast = crate::fast_re::compile(pattern, &flags);
         Re {
             re,
             unicode,
             hidden,
+            fast,
         }
     }
 
     /// Builds a regex at run time, as `new RegExp(pattern, flags)`; `None` where JS throws.
-    pub(crate) fn dynamic(pattern: &str, flags: &str) -> Option<Re> {
+    pub(crate) fn dynamic(pattern: &str, flags: &str) -> Option<std::rc::Rc<Re>> {
+        type Cache = std::collections::HashMap<(String, String), Option<std::rc::Rc<Re>>>;
+        thread_local! {
+            static CACHE: std::cell::RefCell<Cache> = std::cell::RefCell::default();
+        }
+        let key = (pattern.to_string(), flags.to_string());
+        if let Some(hit) = CACHE.with_borrow(|c| c.get(&key).cloned()) {
+            return hit;
+        }
         let unicode = flags.contains('u') || flags.contains('v');
         let clean: String = flags.chars().filter(|c| !matches!(c, 'g' | 'y')).collect();
-        let re =
-            regress::Regex::with_flags(&ucs2_pattern(pattern, unicode), clean.as_str()).ok()?;
-        let hidden = hidden_folds(pattern, &clean, unicode);
-        Some(Re {
-            re,
-            unicode,
-            hidden,
-        })
+        let built = regress::Regex::with_flags(&ucs2_pattern(pattern, unicode), clean.as_str())
+            .ok()
+            .map(|re| {
+                std::rc::Rc::new(Re {
+                    re,
+                    unicode,
+                    hidden: hidden_folds(pattern, &clean, unicode),
+                    fast: crate::fast_re::compile(pattern, &clean),
+                })
+            });
+        CACHE.with_borrow_mut(|c| {
+            if c.len() >= 256 {
+                c.clear();
+            }
+            c.insert(key, built.clone());
+        });
+        built
     }
 
     /// `re.test(s)`.
     pub(crate) fn test(&self, s: &str) -> bool {
+        self.fast_answer(s).unwrap_or_else(|| self.slow_test(s))
+    }
+
+    fn slow_test(&self, s: &str) -> bool {
+        if s.is_ascii() {
+            return self.re.find_from_ascii(s, 0).next().is_some();
+        }
         let units: Vec<u16> = s.encode_utf16().collect();
         self.find_at(&units, 0).is_some()
+    }
+
+    /// `re.test(s)` from the DFA rewrite, where it settles the answer.
+    fn fast_answer(&self, s: &str) -> Option<bool> {
+        let fast = self.fast.as_ref().filter(|f| f.covers(s))?;
+        let found = fast.re.is_match(s.as_bytes());
+        if found && !fast.exact {
+            return None;
+        }
+        debug_assert_eq!(found, self.slow_test(s), "{} on {s:?}", fast.re);
+        Some(found)
+    }
+
+    fn find_ascii(&self, s: &str, start: usize) -> Option<Found> {
+        if start > s.len() {
+            return None;
+        }
+        let m = self.re.find_from_ascii(s, start).next()?;
+        Some(Found {
+            start: m.range.start,
+            end: m.range.end,
+            groups: m
+                .captures
+                .iter()
+                .map(|g| g.as_ref().map(|r| (r.start, r.end)))
+                .collect(),
+        })
     }
 
     /// The first match at or after UTF-16 index `start`.
@@ -101,6 +155,15 @@ impl Re {
     /// `s.match(re)` for a regex without `g`: the whole match and the groups, `None` for a group
     /// that did not take part.
     pub(crate) fn exec(&self, s: &str) -> Option<Vec<Option<String>>> {
+        if self.fast_answer(s) == Some(false) {
+            return None;
+        }
+        if s.is_ascii() {
+            let f = self.find_ascii(s, 0)?;
+            let mut out = vec![Some(s[f.start..f.end].to_string())];
+            out.extend(f.groups.iter().map(|g| g.map(|(a, b)| s[a..b].to_string())));
+            return Some(out);
+        }
         let units: Vec<u16> = s.encode_utf16().collect();
         let f = self.find_at(&units, 0)?;
         let mut out = vec![Some(lossy(&units[f.start..f.end]))];
@@ -116,6 +179,29 @@ impl Re {
         global: bool,
         mut f: impl FnMut(&[Option<String>]) -> String,
     ) -> String {
+        if self.fast_answer(s) == Some(false) {
+            return s.to_string();
+        }
+        if s.is_ascii() {
+            let mut out = String::with_capacity(s.len());
+            let (mut last, mut at) = (0, 0);
+            while let Some(m) = self.find_ascii(s, at) {
+                out.push_str(&s[last..m.start]);
+                let mut parts = vec![Some(s[m.start..m.end].to_string())];
+                parts.extend(m.groups.iter().map(|g| g.map(|(a, b)| s[a..b].to_string())));
+                out.push_str(&f(&parts));
+                last = m.end;
+                if !global {
+                    break;
+                }
+                at = if m.end == m.start { m.end + 1 } else { m.end };
+                if at > s.len() {
+                    break;
+                }
+            }
+            out.push_str(&s[last.min(s.len())..]);
+            return out;
+        }
         let units: Vec<u16> = s.encode_utf16().collect();
         let mut out: Vec<u16> = Vec::with_capacity(units.len());
         let mut last = 0;
@@ -144,7 +230,35 @@ impl Re {
 
     /// `s.replace(re, replacement)` with a plain replacement (no `$` patterns in it).
     pub(crate) fn replace(&self, s: &str, global: bool, replacement: &str) -> String {
+        if let Some(out) = self.fast_replace(s, global, replacement) {
+            debug_assert_eq!(
+                out,
+                self.replace_with(s, global, |_| replacement.to_string())
+            );
+            return out;
+        }
         self.replace_with(s, global, |_| replacement.to_string())
+    }
+
+    /// `replace` from the DFA rewrite, where every match is non-empty (JS and the `regex` crate
+    /// step past an empty match differently).
+    fn fast_replace(&self, s: &str, global: bool, replacement: &str) -> Option<String> {
+        let fast = self.fast.as_ref().filter(|f| f.exact && f.covers(s))?;
+        let mut out = String::with_capacity(s.len());
+        let mut last = 0;
+        for m in fast.re.find_iter(s.as_bytes()) {
+            if m.is_empty() {
+                return None;
+            }
+            out.push_str(&s[last..m.start()]);
+            out.push_str(replacement);
+            last = m.end();
+            if !global {
+                break;
+            }
+        }
+        out.push_str(&s[last..]);
+        Some(out)
     }
 }
 

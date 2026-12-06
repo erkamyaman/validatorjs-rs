@@ -134,17 +134,25 @@ fn has_valid_format(s: &str, options: &IbanOptions) -> bool {
 fn has_valid_checksum(s: &str) -> bool {
     let stripped = re!(r"[^A-Z0-9]+", "gi").replace(s, true, "").to_uppercase();
     let (head, tail) = stripped.split_at(stripped.len().min(4));
-    let digits: String = tail
-        .chars()
-        .chain(head.chars())
-        .map(|c| match c {
-            'A'..='Z' => (c as u32 - 55).to_string(),
-            _ => c.to_string(),
-        })
-        .collect();
+    let mut digits = String::with_capacity(stripped.len() * 2);
+    for c in tail.chars().chain(head.chars()) {
+        match c {
+            'A'..='Z' => {
+                let n = c as u32 - 55;
+                digits.push(char::from(b'0' + (n / 10) as u8));
+                digits.push(char::from(b'0' + (n % 10) as u8));
+            }
+            _ => digits.push(c),
+        }
+    }
     let remainder = digits.as_bytes().chunks(7).fold(0u64, |acc, chunk| {
         let chunk = std::str::from_utf8(chunk).unwrap_or_default();
-        format!("{acc}{chunk}").parse::<u64>().unwrap_or(0) % 97
+        let value = if !chunk.is_empty() && chunk.bytes().all(|b| b.is_ascii_digit()) {
+            chunk.bytes().fold(acc, |v, b| v * 10 + u64::from(b - b'0'))
+        } else {
+            format!("{acc}{chunk}").parse::<u64>().unwrap_or(0)
+        };
+        value % 97
     });
     remainder == 1
 }

@@ -1,5 +1,7 @@
 //! Port of validator.js `src/lib/isAlpha.js`.
 
+use std::borrow::Cow;
+
 use crate::alpha::alpha;
 use crate::error::Error;
 use crate::js::{Re, re};
@@ -13,17 +15,17 @@ pub struct AlphaOptions {
 
 /// Removes every character of `ignore` from `s`, as validator.js does by building a character
 /// class from it.
-pub(crate) fn strip_ignored(s: &str, ignore: Option<&str>) -> String {
+pub(crate) fn strip_ignored<'a>(s: &'a str, ignore: Option<&str>) -> Cow<'a, str> {
     let Some(ignore) = ignore.filter(|i| !i.is_empty()) else {
-        return s.to_string();
+        return Cow::Borrowed(s);
     };
     // The escape list holds `\\s`, so an `s` becomes `\s` in the class and ignores whitespace.
     let escaped = re!(r"[-[\]{}()*+?.,\\^$|#\\s]", "g").replace_with(ignore, true, |m| {
         format!("\\{}", m[0].as_deref().unwrap_or_default())
     });
     match Re::dynamic(&format!("[{escaped}]"), "g") {
-        Some(class) => class.replace(s, true, ""),
-        None => s.to_string(),
+        Some(class) => Cow::Owned(class.replace(s, true, "")),
+        None => Cow::Borrowed(s),
     }
 }
 

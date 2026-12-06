@@ -53,15 +53,20 @@ fn days_in_month(year: i64, month: i64) -> i64 {
     }
 }
 
-fn find(haystack: &[u16], needle: &[u16]) -> bool {
-    needle.is_empty() || haystack.windows(needle.len()).any(|w| w == needle)
+fn find<T: Eq>(haystack: &[T], needle: &[T]) -> bool {
+    match needle {
+        [] => true,
+        [u] => haystack.contains(u),
+        _ => haystack.windows(needle.len()).any(|w| w == needle),
+    }
 }
 
 /// `s.split(sep)`, `[s]` when `sep` is `undefined`, one unit per item when it is empty.
-fn split<'a>(s: &'a [u16], sep: Option<&[u16]>) -> Vec<&'a [u16]> {
+fn split<'a, T: Eq>(s: &'a [T], sep: Option<&[T]>) -> Vec<&'a [T]> {
     match sep {
         None => vec![s],
         Some([]) => s.chunks(1).collect(),
+        Some([u]) => s.split(|c| c == u).collect(),
         Some(sep) => {
             let mut out = Vec::new();
             let mut start = 0;
@@ -81,11 +86,12 @@ fn split<'a>(s: &'a [u16], sep: Option<&[u16]>) -> Vec<&'a [u16]> {
     }
 }
 
-fn number(units: &[u16]) -> Option<i64> {
+fn number<T: Copy + Into<u32>>(units: &[T]) -> Option<i64> {
     units.iter().try_fold(0, |acc, &u| {
-        (u16::from(b'0')..=u16::from(b'9'))
+        let u: u32 = u.into();
+        (0x30..=0x39)
             .contains(&u)
-            .then(|| acc * 10 + i64::from(u - u16::from(b'0')))
+            .then(|| acc * 10 + i64::from(u - 0x30))
     })
 }
 
@@ -113,26 +119,48 @@ pub fn is_date(s: &str, options: &DateOptions) -> bool {
     if !is_valid_format(&options.format) {
         return false;
     }
+    if s.is_ascii() && options.format.is_ascii() && options.delimiters.iter().all(|d| d.is_ascii())
+    {
+        let delimiters: Vec<&[u8]> = options.delimiters.iter().map(|d| d.as_bytes()).collect();
+        let lower = options.format.to_lowercase();
+        return date_parts(
+            s.as_bytes(),
+            options.format.as_bytes(),
+            &delimiters,
+            lower.as_bytes(),
+            options.strict_mode,
+        );
+    }
     let input: Vec<u16> = s.encode_utf16().collect();
     let format: Vec<u16> = options.format.encode_utf16().collect();
-    if options.strict_mode && input.len() != format.len() {
-        return false;
-    }
     let delimiters: Vec<Vec<u16>> = options
         .delimiters
         .iter()
         .map(|d| d.encode_utf16().collect())
         .collect();
-    let format_delimiter = delimiters.iter().find(|d| find(&format, d));
-    let date_delimiter = if options.strict_mode {
+    let delimiters: Vec<&[u16]> = delimiters.iter().map(Vec::as_slice).collect();
+    let lower: Vec<u16> = options.format.to_lowercase().encode_utf16().collect();
+    date_parts(&input, &format, &delimiters, &lower, options.strict_mode)
+}
+
+fn date_parts<T: Copy + Eq + Into<u32>>(
+    input: &[T],
+    format: &[T],
+    delimiters: &[&[T]],
+    lower: &[T],
+    strict_mode: bool,
+) -> bool {
+    if strict_mode && input.len() != format.len() {
+        return false;
+    }
+    let format_delimiter = delimiters.iter().find(|d| find(format, d)).copied();
+    let date_delimiter = if strict_mode {
         format_delimiter
     } else {
-        delimiters.iter().find(|d| find(&input, d))
+        delimiters.iter().find(|d| find(input, d)).copied()
     };
-    let lower: Vec<u16> = options.format.to_lowercase().encode_utf16().collect();
-    let date_words = split(&input, date_delimiter.map(Vec::as_slice));
-    let format_words = split(&lower, format_delimiter.map(Vec::as_slice));
-
+    let date_words = split(input, date_delimiter);
+    let format_words = split(lower, format_delimiter);
     let (mut year, mut month, mut day) = (None, None, None);
     for i in 0..date_words.len().max(format_words.len()) {
         let (Some(&date_word), Some(&format_word)) = (date_words.get(i), format_words.get(i))
@@ -142,7 +170,7 @@ pub fn is_date(s: &str, options: &DateOptions) -> bool {
         if date_word.is_empty() || format_word.is_empty() || date_word.len() != format_word.len() {
             return false;
         }
-        match format_word[0] {
+        match Into::<u32>::into(format_word[0]) {
             0x79 => year = Some(date_word),
             0x6D => month = Some(date_word),
             0x64 => day = Some(date_word),

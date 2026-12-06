@@ -51,8 +51,10 @@ assert_eq!(
   country code or card provider), and `Display` on the error gives validator.js's message.
 - Locale lists validator.js exports are constants in its order (`MOBILE_PHONE_LOCALES`,
   `POSTAL_CODE_LOCALES`, ...).
-- No `unsafe`, one dependency: [`regress`](https://crates.io/crates/regress), an ECMAScript regex
-  engine, so validator.js's regexes run as written, over UTF-16 code units like V8 runs them.
+- No `unsafe`, two dependencies. [`regress`](https://crates.io/crates/regress) is an ECMAScript
+  regex engine, so validator.js's regexes run as written, over UTF-16 code units like V8 runs
+  them. [`regex`](https://crates.io/crates/regex) runs a rewritten copy of each regex as a DFA
+  wherever the rewrite means exactly the same (see [Speed](#speed)).
 
 Full reference on [docs.rs](https://docs.rs/validatorjs-rs).
 
@@ -95,6 +97,64 @@ scripts/verify.sh
 ```
 
 CI runs both on every push. `scripts/record.sh` records the cases again from scratch.
+
+## Speed
+
+On the same inputs, validatorjs-rs is faster than validator.js on 17 of 21 commonly used
+validators, 1.93x faster by geometric mean. Nanoseconds per call, lower is better:
+
+| Function | Inputs | validator.js | validatorjs-rs | Speedup |
+|---|---:|---:|---:|---:|
+| `isJSON` | 104 | 2267 | 6.3 | 362x |
+| `isEmail` | 163 | 851 | 156 | 5.5x |
+| `isFQDN` | 133 | 191 | 50 | 3.8x |
+| `isIP` | 164 | 132 | 44 | 3.0x |
+| `normalizeEmail` | 128 | 400 | 159 | 2.5x |
+| `escape` | 85 | 240 | 105 | 2.3x |
+| `isDate` | 126 | 272 | 130 | 2.1x |
+| `isHexColor` | 109 | 65 | 32 | 2.0x |
+| `isPostalCode` | 8,504 | 60 | 33 | 1.8x |
+| `isStrongPassword` | 104 | 1670 | 982 | 1.7x |
+| `isTaxID` | 5,167 | 112 | 68 | 1.6x |
+| `isURL` | 202 | 747 | 466 | 1.6x |
+| `isIBAN` | 140 | 329 | 252 | 1.3x |
+| `isAlpha` | 8,542 | 52 | 41 | 1.3x |
+| `isUUID` | 116 | 37 | 33 | 1.1x |
+| `isMobilePhone` | 16,662 | 79 | 73 | 1.1x |
+| `isNumeric` | 109 | 90 | 88 | 1.0x |
+| `isBase64` | 1,043 | 541 | 566 | 0.96x |
+| `isCreditCard` | 132 | 169 | 237 | 0.71x |
+| `isMACAddress` | 139 | 110 | 167 | 0.66x |
+| `isISO8601` | 169 | 65 | 251 | 0.26x |
+
+- **Inputs:** every recorded single-string call of these functions (default options), plus the
+  recorded `(string, locale)` calls of the four locale validators. Both sides first check every
+  answer against the recorded one.
+- **Timing:** at least 200,000 calls per round, 2 warm-up rounds, then the median of 9 rounds.
+  Each side runs 3 times, interleaved, and the best median is kept.
+- **Setup:** Apple M4, macOS. validator.js 13.15.35 (the esbuild bundle `scripts/setup-original.sh`
+  makes) on Node 24.15.0. validatorjs-rs built in release mode with rustc 1.100.0. Measured
+  2026-12-06.
+- **Re-run:** `bench/run.sh`.
+
+**Why it is fast.** V8 compiles regexes to machine code, and `regress` is an interpreter, so
+running validator.js's regexes through `regress` alone was about 3x slower than validator.js.
+Instead, each regex is rewritten for the [`regex`](https://crates.io/crates/regex) crate's DFA
+wherever the rewrite means exactly the same thing:
+- **Case-insensitive regexes without `u`:** every class is expanded ahead of time with JS's own
+  case rule (`toUpperCase`, never mapping a non-ASCII character to an ASCII one).
+- **Astral input:** input with astral characters goes to `regress` when the regex has no `u`.
+- **Backreferences and lookarounds:** the DFA only rules out non-matches, and `regress` decides
+  the rest.
+
+In debug builds every DFA answer is checked against `regress`, so the 128,200 recorded cases
+check both engines.
+
+**The four that are not faster:**
+- `isISO8601` and `isMACAddress` use lookaheads and backreferences, so their valid inputs still
+  go through `regress`.
+- `isCreditCard` makes up to nine small regex calls per call.
+- `isBase64` is on par (0.96x).
 
 ## Where it differs
 

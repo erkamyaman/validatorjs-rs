@@ -3,6 +3,7 @@
 
 mod algorithms;
 mod error;
+mod fast_re;
 mod js;
 
 pub use error::Error;
