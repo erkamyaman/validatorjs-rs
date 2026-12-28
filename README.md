@@ -15,7 +15,7 @@ form in front of it.
 
 ```toml
 [dependencies]
-validatorjs-rs = "0.1"
+validatorjs-rs = { git = "https://github.com/erkamyaman/validatorjs-rs" }
 ```
 
 ```rust
@@ -59,7 +59,7 @@ assert_eq!(
   them. [`regex`](https://crates.io/crates/regex) runs a rewritten copy of each regex as a DFA
   wherever the rewrite means exactly the same (see [Speed](#speed)).
 
-Full reference on [docs.rs](https://docs.rs/validatorjs-rs).
+For the full reference, run `cargo doc --open`.
 
 ## How it is checked
 
