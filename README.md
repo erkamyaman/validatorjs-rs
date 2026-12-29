@@ -170,12 +170,17 @@ check both engines.
   `TZ=UTC`.
 - **Arguments are typed.** validator.js accepts anything and has answers for it (`isLength(str, 3,
   "8")`, a `RegExp` or a number where a string is expected). Here the types rule those out. The
-  answers for such calls are still recorded and matched: `verify/` reads JavaScript arguments the
-  way validator.js does and maps them onto the typed API.
+  recording holds such calls too, and they match: `verify/` reads JavaScript arguments the way
+  validator.js does and maps them onto the typed API.
+- **Invalid patterns.** Some arguments end up inside a regex. Where one makes that regex invalid
+  (`trim("x", "z-a")`), validator.js throws a `SyntaxError`. Here `trim`, `ltrim` and `rtrim`
+  return the text unchanged, `is_email` skips `blacklisted_chars`, and `is_decimal`
+  (`decimal_digits`) and `is_currency` (`decimal_separator`) return `false`. `blacklist`,
+  `whitelist` and `matches` report it.
 
 ## What the port had to match
 
-Behaviors of validator.js that a straightforward port gets wrong, each caught by a recorded case:
+Behaviors of validator.js that a straightforward port gets wrong. This one gives the same answers:
 
 - Regexes with `/i` and no `u` flag fold case by simple ASCII-compatible rules: `ſ` (long s), `K`
   (Kelvin sign) and `ı` must not match `s`, `k` and `i`. `regress` folds them, so the port maps
@@ -186,7 +191,8 @@ Behaviors of validator.js that a straightforward port gets wrong, each caught by
 - `isInt` compares `min`/`max` given as strings lexicographically, as JS compares two strings.
 - `isFloat` with a locale it does not know puts `\undefined` into its regex, where `\u` is a
   plain `u`: `isFloat("1undefined5", { locale: "xx" })` is `true`.
-- `isAlpha`'s `ignore` string is escaped by a regex that turns `\\s` into a backslash and an `s`.
+- `isAlpha` and `isAlphanumeric` escape the letter `s` in their `ignore` string into `\s`, so
+  `isAlpha("a b", "en-US", { ignore: "s" })` is `true`.
 - `isFQDN`'s `allow_wildcard` must be exactly `true`; any other truthy value is ignored.
 - `isPassportNumber` uppercases the country code to check it exists but looks the pattern up as
   given, so `"us"` passes the check and then throws a `TypeError`.
@@ -199,12 +205,11 @@ Behaviors of validator.js that a straightforward port gets wrong, each caught by
 - `isJSON` accepts exactly what `JSON.parse` accepts (and checks the result is an object).
 - `isIBAN` computes the mod-97 checksum 7 digits at a time.
 - `isISO6346`'s `^` and `$` bind to separate alternatives of its regex.
-- `isTaxID` for `es-AR` is unanchored, and `uk-UA`'s checksum can go negative.
+- `isTaxID`'s checksum for `uk-UA` can go negative.
 - `isCreditCard`'s Mastercard regex has no grouping around its alternatives.
 - `isISBN` reads its version as `String(options?.version || options)`.
-- Options set to `null` throw the TypeError V8 gives (`Cannot destructure property 'provider' of
-  'options' as it is null.`), at the point validator.js reads them, so `isIPRange("x", null)` is
-  `false` but `isIPRange("1.2.3.4/8", null)` throws.
+- Options set to `null` throw a `TypeError` only where validator.js reads them, so
+  `isIPRange("x", null)` is `false` but `isIPRange("1.2.3.4/8", null)` throws.
 
 ## Versions
 
