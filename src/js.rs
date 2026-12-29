@@ -36,7 +36,7 @@ impl Re {
     pub(crate) fn new(pattern: &str, flags: &str) -> Re {
         let flags: String = flags.chars().filter(|c| !matches!(c, 'g' | 'y')).collect();
         let unicode = flags.contains('u') || flags.contains('v');
-        let re = regress::Regex::with_flags(&ucs2_pattern(pattern, unicode), flags.as_str())
+        let re = compile(pattern, &flags, unicode)
             .unwrap_or_else(|e| panic!("bad regex /{pattern}/{flags}: {e}"));
         let hidden = hidden_folds(pattern, &flags, unicode);
         let fast = crate::fast_re::compile(pattern, &flags);
@@ -60,16 +60,14 @@ impl Re {
         }
         let unicode = flags.contains('u') || flags.contains('v');
         let clean: String = flags.chars().filter(|c| !matches!(c, 'g' | 'y')).collect();
-        let built = regress::Regex::with_flags(&ucs2_pattern(pattern, unicode), clean.as_str())
-            .ok()
-            .map(|re| {
-                std::rc::Rc::new(Re {
-                    re,
-                    unicode,
-                    hidden: hidden_folds(pattern, &clean, unicode),
-                    fast: crate::fast_re::compile(pattern, &clean),
-                })
-            });
+        let built = compile(pattern, &clean, unicode).ok().map(|re| {
+            std::rc::Rc::new(Re {
+                re,
+                unicode,
+                hidden: hidden_folds(pattern, &clean, unicode),
+                fast: crate::fast_re::compile(pattern, &clean),
+            })
+        });
         CACHE.with_borrow_mut(|c| {
             if c.len() >= 256 {
                 c.clear();
@@ -339,23 +337,12 @@ fn names(pattern: &str, c: u16) -> bool {
 }
 
 /// In a regex without `u`, JS reads an astral character in the pattern as its two surrogates.
-/// `regress` reads the pattern as code points, so spell those out as `\uXXXX\uXXXX`.
-fn ucs2_pattern(pattern: &str, unicode: bool) -> String {
-    if unicode || pattern.chars().all(|c| (c as u32) < 0x10000) {
-        return pattern.to_string();
+fn compile(pattern: &str, flags: &str, unicode: bool) -> Result<regress::Regex, regress::Error> {
+    if unicode {
+        regress::Regex::with_flags(pattern, flags)
+    } else {
+        regress::Regex::from_unicode(pattern.encode_utf16().map(u32::from), flags)
     }
-    let mut out = String::with_capacity(pattern.len() + 16);
-    for c in pattern.chars() {
-        if (c as u32) < 0x10000 {
-            out.push(c);
-        } else {
-            let mut buf = [0u16; 2];
-            for u in c.encode_utf16(&mut buf) {
-                out.push_str(&format!("\\u{u:04X}"));
-            }
-        }
-    }
-    out
 }
 
 /// UTF-16 code units back to a string, lone surrogates as U+FFFD.
