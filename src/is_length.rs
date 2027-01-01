@@ -20,9 +20,10 @@ pub(crate) fn validator_length(s: &str) -> usize {
     let pairs = re!(r"[\uD800-\uDBFF][\uDC00-\uDFFF]", "g");
     let count = |r: &crate::js::Re| {
         let units: Vec<u16> = s.encode_utf16().collect();
+        let searchable = r.searchable(&units);
         let mut n = 0;
         let mut at = 0;
-        while let Some(m) = r.find_at(&units, at) {
+        while let Some(m) = r.find_in(&searchable, at) {
             n += 1;
             at = m.end.max(m.start + 1);
         }

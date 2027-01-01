@@ -27,6 +27,6 @@ impl Default for InOptions {
 pub fn is_in(s: &str, options: &InOptions) -> bool {
     match options {
         InOptions::OneOf(values) => values.iter().any(|v| v == s),
-        InOptions::SubstringOf(text) => text.contains(s),
+        InOptions::SubstringOf(text) => !text.is_empty() && text.contains(s),
     }
 }

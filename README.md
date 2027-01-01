@@ -101,6 +101,9 @@ scripts/verify.sh
 
 CI runs both on every push. `scripts/record.sh` records the cases again from scratch.
 
+The `bridge` folder only asks this crate from Node for these checks. Its clock stands still on
+14 November 2023, so don't use it in an app.
+
 ## Speed
 
 On the same inputs, validatorjs-rs is faster than validator.js on 17 of 21 commonly used
@@ -165,9 +168,9 @@ check both engines.
   cannot. The 25 recorded calls with such strings (`trim`, `ltrim`, `rtrim`, `blacklist`,
   `stripLow`, `normalizeEmail`, and `isEmail`, where validator.js throws `URIError`) are listed in
   [`cases/known-diffs.jsonl`](https://github.com/erkamyaman/validatorjs-rs/blob/main/cases/known-diffs.jsonl).
-- **Time zone.** Dates without a zone (`isDate`, `toDate`, `isAfter`) are read as UTC.
-  validator.js reads them in the process's local zone, so it agrees with this crate when run with
-  `TZ=UTC`.
+- **Time zone.** Dates without a zone (`isDate`, `toDate`, `isAfter`) are read as UTC, and "today"
+  is today in UTC. validator.js uses the process's local zone, so it agrees with this crate when
+  run with `TZ=UTC`.
 - **Arguments are typed.** validator.js accepts anything and has answers for it (`isLength(str, 3,
   "8")`, a `RegExp` or a number where a string is expected). Here the types rule those out. The
   recording holds such calls too, and they match: `verify/` reads JavaScript arguments the way
@@ -175,8 +178,17 @@ check both engines.
 - **Invalid patterns.** Some arguments end up inside a regex. Where one makes that regex invalid
   (`trim("x", "z-a")`), validator.js throws a `SyntaxError`. Here `trim`, `ltrim` and `rtrim`
   return the text unchanged, `is_email` skips `blacklisted_chars`, and `is_decimal`
-  (`decimal_digits`) and `is_currency` (`decimal_separator`) return `false`. `blacklist`,
-  `whitelist` and `matches` report it.
+  (`decimal_digits`) and `is_currency` (`decimal_separator`, `thousands_separator`) return `false`.
+  `blacklist`, `whitelist` and `matches` report it.
+- **Accidental errors.** `isPassportNumber` with `"us"` in small letters and `isDate` with a format
+  that mixes two separators throw a `TypeError` in validator.js. Here they return `false`.
+- **Rare patterns in `matches`.** Your pattern runs in `regress`, not in V8. The two read a few rare
+  patterns differently: `\u{61}` without the `u` flag, a quantifier after `\b`, some classes with the
+  `v` flag, and `ſ`, `ı` or the Kelvin sign in a pattern with the `i` flag.
+- **New letters.** Upper and lower case follow the Unicode version of your Rust compiler, so a letter
+  that got its partner only recently, such as `ɷ` (U+0277), can answer differently than in Node.
+- **Large numbers in another base.** `to_int` with a radix other than 10 can differ in the last
+  digits above 2^53.
 
 ## What the port had to match
 

@@ -119,25 +119,32 @@ impl Re {
 
     /// The first match at or after UTF-16 index `start`.
     pub(crate) fn find_at(&self, units: &[u16], start: usize) -> Option<Found> {
-        if start > units.len() {
+        self.find_in(&self.searchable(units), start)
+    }
+
+    pub(crate) fn searchable<'a>(&self, units: &'a [u16]) -> std::borrow::Cow<'a, [u16]> {
+        if self.unicode || self.hidden.is_empty() || !units.iter().any(|u| self.hidden.contains(u))
+        {
+            return units.into();
+        }
+        let mask = |u: &u16| {
+            if self.hidden.contains(u) {
+                HIDDEN_AS
+            } else {
+                *u
+            }
+        };
+        units.iter().map(mask).collect::<Vec<u16>>().into()
+    }
+
+    pub(crate) fn find_in(&self, searchable: &[u16], start: usize) -> Option<Found> {
+        if start > searchable.len() {
             return None;
         }
         let m = if self.unicode {
-            self.re.find_from_utf16(units, start).next()
-        } else if units.iter().any(|u| self.hidden.contains(u)) {
-            let masked: Vec<u16> = units
-                .iter()
-                .map(|u| {
-                    if self.hidden.contains(u) {
-                        HIDDEN_AS
-                    } else {
-                        *u
-                    }
-                })
-                .collect();
-            self.re.find_from_ucs2(&masked, start).next()
+            self.re.find_from_utf16(searchable, start).next()
         } else {
-            self.re.find_from_ucs2(units, start).next()
+            self.re.find_from_ucs2(searchable, start).next()
         }?;
         Some(Found {
             start: m.range.start,
@@ -201,10 +208,11 @@ impl Re {
             return out;
         }
         let units: Vec<u16> = s.encode_utf16().collect();
+        let searchable = self.searchable(&units);
         let mut out: Vec<u16> = Vec::with_capacity(units.len());
         let mut last = 0;
         let mut at = 0;
-        while let Some(m) = self.find_at(&units, at) {
+        while let Some(m) = self.find_in(&searchable, at) {
             out.extend_from_slice(&units[last..m.start]);
             let mut parts = vec![Some(lossy(&units[m.start..m.end]))];
             parts.extend(m.groups.iter().map(|g| g.map(|(a, b)| lossy(&units[a..b]))));
